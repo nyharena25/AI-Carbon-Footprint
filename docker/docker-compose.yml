@@ -1,0 +1,80 @@
+version: "3.9"
+
+services:
+
+  # ── FastAPI Backend ──────────────────────────────────────────────────────────
+  api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: carbon-footprint-api:2.0
+    container_name: carbon_api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://carbon:carbon_pass@postgres:5432/carbondb
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY}
+      - GOOGLE_SEARCH_ENGINE_ID=${GOOGLE_SEARCH_ENGINE_ID}
+      - CARBON_INTERFACE_API_KEY=${CARBON_INTERFACE_API_KEY}
+      - CLIMATIQ_API_KEY=${CLIMATIQ_API_KEY}
+      - ELECTRICITY_MAPS_API_KEY=${ELECTRICITY_MAPS_API_KEY}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./data:/app/data
+    networks:
+      - carbon_net
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import httpx; httpx.get('http://localhost:8000/api/health').raise_for_status()"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ── PostgreSQL ───────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: carbon_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: carbondb
+      POSTGRES_USER: carbon
+      POSTGRES_PASSWORD: carbon_pass
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - carbon_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U carbon -d carbondb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Streamlit UI ─────────────────────────────────────────────────────────────
+  streamlit:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.streamlit
+    container_name: carbon_ui
+    restart: unless-stopped
+    ports:
+      - "8501:8501"
+    environment:
+      - API_BASE_URL=http://api:8000
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+    depends_on:
+      - api
+    networks:
+      - carbon_net
+
+volumes:
+  postgres_data:
+
+networks:
+  carbon_net:
+    driver: bridge

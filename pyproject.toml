@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.backends.legacy:build"
+
+[project]
+name            = "ai-carbon-footprint-manager"
+version         = "2.0.0"
+description     = "GHG Protocol compliant AI carbon footprint calculator"
+readme          = "README.md"
+requires-python = ">=3.11"
+
+# ── pytest ────────────────────────────────────────────────────────────────────
+[tool.pytest.ini_options]
+testpaths    = ["tests"]
+# pytest-asyncio 1.x: asyncio_mode moved here OR use @pytest.mark.asyncio per test
+asyncio_mode = "auto"
+addopts      = "-v --tb=short"
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    "ignore::pytest.PytestUnraisableExceptionWarning",
+]
+
+# ── coverage ──────────────────────────────────────────────────────────────────
+[tool.coverage.run]
+source = ["src"]
+omit   = ["*/tests/*", "*/__init__.py", "*/migrations/*"]
+
+[tool.coverage.report]
+show_missing  = true
+fail_under    = 75
+exclude_lines = ["pragma: no cover", "raise NotImplementedError"]
+
+# ── ruff ──────────────────────────────────────────────────────────────────────
+[tool.ruff]
+line-length    = 100
+target-version = "py311"
+lint.select    = ["E", "F", "W"]
+lint.ignore    = ["E501"]
+exclude        = ["data_model_schemas", "Database", "data"]
