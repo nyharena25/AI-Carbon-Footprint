@@ -41,7 +41,7 @@ cp .env.example .env   # set OPENAI_API_KEY and OPENAI_BASE_URL
 python -m uvicorn src.api.main:app --reload --port 8000
 
 # Terminal 2 — UI
-python -m streamlit run carbon_ui.py --server.port 8502
+python -m streamlit run ui/app.py --server.port 8502
 ```
 
 Open: http://localhost:8502 (UI) · http://localhost:8000/docs (API)
@@ -71,7 +71,7 @@ See [docs/OPENROUTER_INTEGRATION.md](docs/OPENROUTER_INTEGRATION.md) for full gu
 
 ```
 AI-carbon-footprint-manager/
-├── carbon_ui.py                   # Streamlit UI v4 — smart import, GHG dashboard
+├── ui/app.py                      # Streamlit UI v4 — smart import, GHG dashboard
 ├── calculate_carbon_footprint.py  # Original: image/document analysis agent
 ├── decarbonization_protocol.py    # Tracking agent — SBTi, comparisons
 ├── search_engine_2.0.py           # RAG search engine (LlamaIndex self-route)

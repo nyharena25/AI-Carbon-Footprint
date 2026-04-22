@@ -1,208 +1,156 @@
 """
 src/utils/carbon_agent.py
-LangChain ReACT agent — compatible LangChain >= 1.0 / LangGraph >= 1.0
-Uses langgraph.prebuilt.create_react_agent (recommended in langchain 1.x)
-"""
+LangChain ReACT agent — OpenRouter + OpenAI compatible.
 
+Priority:
+  1. OPENROUTER_API_KEY → https://openrouter.ai/api/v1
+  2. OPENAI_API_KEY + OPENAI_BASE_URL
+  3. OPENAI_API_KEY alone
+"""
 from __future__ import annotations
-import json
-import logging
-import os
+import json, logging, os, time
 
 logger = logging.getLogger(__name__)
-_agent = None   # cached compiled graph
+_agent = None
+
+
+def _get_llm():
+    from langchain_openai import ChatOpenAI
+    or_key  = os.getenv("OPENROUTER_API_KEY", "")
+    oa_key  = os.getenv("OPENAI_API_KEY", "")
+    base_url = os.getenv("OPENAI_BASE_URL", "")
+
+    if or_key:
+        model = os.getenv("MODEL_NAME", "openai/gpt-4o")
+        llm = ChatOpenAI(
+            model=model, temperature=0, api_key=or_key,
+            base_url="https://openrouter.ai/api/v1",
+            default_headers={
+                "HTTP-Referer": os.getenv("OPENROUTER_SITE_URL","http://localhost:8502"),
+                "X-Title": os.getenv("OPENROUTER_APP_NAME","CarbonOS"),
+            },
+        )
+        return llm, f"OpenRouter ({model})"
+    elif oa_key:
+        model = os.getenv("MODEL_NAME","gpt-4o")
+        kw = {"model":model,"temperature":0,"api_key":oa_key}
+        if base_url: kw["base_url"] = base_url
+        return ChatOpenAI(**kw), f"OpenAI ({model})"
+    raise RuntimeError("No API key. Set OPENROUTER_API_KEY or OPENAI_API_KEY in .env")
 
 
 def _build_tools():
     from langchain_core.tools import tool
-    from src.models.co2_calculator import (
-        CO2Calculator, FuelType, FlightClass, CloudProvider
-    )
+    from src.models.co2_calculator import CO2Calculator, FuelType, FlightClass, CloudProvider
     calc = CO2Calculator()
 
     @tool
     def calculate_electricity(input_json: str) -> str:
-        """Calculate Scope 2 CO2 from electricity. Input JSON: {"kwh": float, "country_code": "FR"}. country_code options: FR, DE, GB, US, CN, IN, WORLD"""
+        """Calculate Scope 2 CO2 from electricity. Input JSON: {"kwh": float, "country_code": "FR"}"""
         try:
-            data = json.loads(input_json)
-            r = calc.electricity_consumption(float(data["kwh"]), data.get("country_code","WORLD"))
-            return json.dumps(r.to_dict())
-        except Exception as e:
-            return f"Error: {e}. Expected: {{\"kwh\": 1000, \"country_code\": \"FR\"}}"
+            d = json.loads(input_json)
+            return json.dumps(calc.electricity_consumption(float(d["kwh"]), d.get("country_code","WORLD")).to_dict())
+        except Exception as e: return f"Error: {e}"
 
     @tool
     def calculate_fuel(input_json: str) -> str:
-        """Calculate Scope 1 CO2 from fuel combustion. Input JSON: {"fuel_type": "diesel", "quantity": 100}. fuel_type: petrol(L), diesel(L), natural_gas(m3), lpg(L), coal(kg), heating_oil(L)"""
+        """Calculate Scope 1 CO2 from fuel. Input JSON: {"fuel_type": "diesel", "quantity": 100}. Types: petrol,diesel,natural_gas,lpg,coal,heating_oil"""
         try:
-            data = json.loads(input_json)
-            r = calc.fuel_combustion(FuelType(data["fuel_type"]), float(data["quantity"]))
-            return json.dumps(r.to_dict())
-        except Exception as e:
-            return f"Error: {e}"
+            d = json.loads(input_json)
+            return json.dumps(calc.fuel_combustion(FuelType(d["fuel_type"]), float(d["quantity"])).to_dict())
+        except Exception as e: return f"Error: {e}"
 
     @tool
     def calculate_flight(input_json: str) -> str:
-        """Calculate Scope 3 CO2 from air travel (includes radiative forcing). Input JSON: {"distance_km": 5840, "passengers": 1, "flight_class": "economy"}. flight_class: economy, business, first"""
+        """Calculate Scope 3 CO2 from flights (includes radiative forcing x1.9).
+        Input JSON: {"distance_km": 5840, "passengers": 1, "flight_class": "economy", "trips_per_year": 1}
+        IMPORTANT: Flights are discrete events. Use trips_per_year for annual total, NOT period multipliers."""
         try:
-            data = json.loads(input_json)
-            r = calc.flight(
-                distance_km  = float(data["distance_km"]),
-                passengers   = int(data.get("passengers", 1)),
-                flight_class = FlightClass(data.get("flight_class", "economy")),
-            )
-            return json.dumps(r.to_dict())
-        except Exception as e:
-            return f"Error: {e}"
+            d = json.loads(input_json)
+            trips = int(d.get("trips_per_year",1))
+            r = calc.flight(float(d["distance_km"]), int(d.get("passengers",1)), FlightClass(d.get("flight_class","economy")))
+            rd = r.to_dict()
+            if trips > 1:
+                rd["value_kgco2e"] = round(rd["value_kgco2e"]*trips,4)
+                rd["metadata"]["trips_per_year"] = trips
+            return json.dumps(rd)
+        except Exception as e: return f"Error: {e}"
 
     @tool
     def calculate_transport(input_json: str) -> str:
-        """Calculate CO2 from ground transport. Input JSON: {"vehicle_type": "car_petrol_medium", "km": 100, "occupancy": 1}. vehicle_type: car_petrol_medium, car_diesel_medium, car_electric, motorcycle, bus, train_intercity, train_tgv"""
+        """Calculate CO2 from ground transport. Input JSON: {"vehicle_type": "car_petrol_medium", "km": 100, "occupancy": 1}"""
         try:
-            data = json.loads(input_json)
-            r = calc.vehicle_km(data["vehicle_type"], float(data["km"]), int(data.get("occupancy",1)))
-            return json.dumps(r.to_dict())
-        except Exception as e:
-            return f"Error: {e}"
+            d = json.loads(input_json)
+            return json.dumps(calc.vehicle_km(d["vehicle_type"], float(d["km"]), int(d.get("occupancy",1))).to_dict())
+        except Exception as e: return f"Error: {e}"
 
     @tool
     def calculate_cloud(input_json: str) -> str:
-        """Calculate Scope 2 CO2 from cloud computing. Input JSON: {"provider": "aws", "cpu_hours": 100, "gpu_type": "a100", "gpu_hours": 10}. provider: aws, gcp, azure, generic. gpu_type: t4, v100, a100, h100"""
+        """Calculate Scope 2 CO2 from cloud compute. Input JSON: {"provider":"aws","cpu_hours":100,"gpu_type":"a100","gpu_hours":10}"""
         try:
-            data = json.loads(input_json)
-            r = calc.cloud_compute(
-                provider  = CloudProvider(data.get("provider", "generic")),
-                cpu_hours = float(data.get("cpu_hours", 0)),
-                gpu_type  = data.get("gpu_type"),
-                gpu_hours = float(data.get("gpu_hours", 0)),
-            )
-            return json.dumps(r.to_dict())
-        except Exception as e:
-            return f"Error: {e}"
+            d = json.loads(input_json)
+            return json.dumps(calc.cloud_compute(CloudProvider(d.get("provider","generic")),float(d.get("cpu_hours",0)),d.get("gpu_type"),float(d.get("gpu_hours",0))).to_dict())
+        except Exception as e: return f"Error: {e}"
 
     @tool
     def convert_to_equivalents(input_json: str) -> str:
-        """Convert kgCO2e to real-world equivalents (trees per year, car km, smartphone charges). Input JSON: {"kgco2e": 1000}"""
+        """Convert kgCO2e to equivalents. Input JSON: {"kgco2e": 1000}"""
         try:
-            kgco2e = float(json.loads(input_json)["kgco2e"])
-            return json.dumps({
-                "kgco2e": kgco2e,
-                "trees_needed_per_year": CO2Calculator.tree_equivalent(kgco2e),
-                "car_km_equivalent":     CO2Calculator.car_km_equivalent(kgco2e),
-                "smartphone_charges":    CO2Calculator.smartphone_charges_equivalent(kgco2e),
-            })
-        except Exception as e:
-            return f"Error: {e}"
+            kg = float(json.loads(input_json)["kgco2e"])
+            return json.dumps({"kgco2e":kg,"trees":CO2Calculator.tree_equivalent(kg),"car_km":CO2Calculator.car_km_equivalent(kg)})
+        except Exception as e: return f"Error: {e}"
 
     @tool
     def list_emission_factors(category: str) -> str:
-        """List emission factors for a category. Input: 'electricity', 'fuel', or 'transport'"""
+        """List emission factors. Input: electricity, fuel, or transport"""
         from src.models.co2_calculator import ELECTRICITY_FACTORS, FUEL_EMISSION_FACTORS, TRANSPORT_FACTORS
-        cat = category.strip().lower()
-        if "electricity" in cat:
-            return json.dumps(ELECTRICITY_FACTORS)
-        elif "fuel" in cat:
-            return json.dumps({k.value: v for k, v in FUEL_EMISSION_FACTORS.items()})
-        elif "transport" in cat:
-            return json.dumps(TRANSPORT_FACTORS)
-        return json.dumps({"categories": ["electricity", "fuel", "transport"]})
+        c = category.lower()
+        if "electricity" in c: return json.dumps(ELECTRICITY_FACTORS)
+        if "fuel" in c: return json.dumps({k.value:v for k,v in FUEL_EMISSION_FACTORS.items()})
+        if "transport" in c: return json.dumps(TRANSPORT_FACTORS)
+        return json.dumps({"categories":["electricity","fuel","transport"]})
 
-    return [calculate_electricity, calculate_fuel, calculate_flight,
-            calculate_transport, calculate_cloud, convert_to_equivalents,
-            list_emission_factors]
+    return [calculate_electricity,calculate_fuel,calculate_flight,calculate_transport,calculate_cloud,convert_to_equivalents,list_emission_factors]
 
 
 def get_agent():
-    """Build and cache the LangGraph ReACT agent. Compatible with langchain >= 1.0"""
     global _agent
-    if _agent is not None:
-        return _agent
-    
+    if _agent is not None: return _agent
     try:
-        from langchain_openai import ChatOpenAI
+        llm, backend = _get_llm()
+    except RuntimeError as e:
+        logger.warning(str(e)); return None
+    try:
         from langgraph.prebuilt import create_react_agent
         from langchain_core.messages import SystemMessage
-        from src.config.llm_config import get_openrouter_config, get_model_for_agent
-        
-        # Get OpenRouter configuration
-        config = get_openrouter_config()
-        model_name = get_model_for_agent()
-        
-        # Initialize ChatOpenAI with OpenRouter support
-        llm_kwargs = {
-            "model": model_name,
-            "temperature": 0,
-            "api_key": config["api_key"],
-        }
-        
-        # Add base_url if using OpenRouter
-        if config["base_url"]:
-            llm_kwargs["base_url"] = config["base_url"]
-        
-        # Add custom headers if provided
-        if config.get("default_headers"):
-            llm_kwargs["default_headers"] = config["default_headers"]
-        
-        llm = ChatOpenAI(**llm_kwargs)
-        tools = _build_tools()
         system = SystemMessage(content=(
-            "You are an expert carbon footprint analyst following GHG Protocol.\n"
-            "Always use tools to compute emissions. Never guess values.\n"
-            "Identify scope: 1=fuels/direct, 2=electricity/cloud, 3=flights/freight/waste.\n"
-            "Return totals in kgCO2e with equivalents."
+            "You are a senior carbon footprint analyst, GHG Protocol certified.\n"
+            "Always use tools to compute emissions. Never guess numeric values.\n"
+            "Scope: 1=direct fuels, 2=electricity/cloud, 3=flights/transport/waste.\n"
+            "For full footprint reports, produce structured Markdown: executive summary, "
+            "scope breakdown, hotspots, action plan (with savings), trajectory."
         ))
-        _agent = create_react_agent(llm, tools, prompt=system)
-        logger.info(f"✅ Carbon ReACT agent initialized with model: {model_name}")
+        _agent = create_react_agent(llm, _build_tools(), prompt=system)
+        logger.info(f"Carbon agent ready — {backend}")
         return _agent
-    except ValueError as e:
-        logger.error(f"Configuration error: {e}")
-        return None
     except ImportError as e:
-        logger.error(f"Missing dependency: {e}")
-        return None
+        logger.error(f"Missing dep: {e}"); return None
     except Exception as e:
-        logger.error(f"Agent initialization failed: {e}")
-        return None
+        logger.error(f"Agent init failed: {e}"); return None
 
 
 def run_carbon_agent(query: str) -> dict:
-    """Run a natural language carbon query. Compatible with langgraph 1.x"""
-    import time
+    """Run a carbon analysis query. Returns dict with answer or error."""
     agent = get_agent()
     if agent is None:
-        return {
-            "error": "Agent unavailable — set OPENAI_API_KEY in .env",
-            "fallback": "Use /api/v1/calculate/ endpoints directly",
-        }
+        hint = "OPENROUTER_API_KEY" if not os.getenv("OPENROUTER_API_KEY") else "OPENAI_API_KEY"
+        return {"error": f"Agent unavailable — set {hint} in .env"}
+    t0 = time.time()
     try:
-        from src.config.llm_config import usage_tracker, get_model_for_agent
-        
-        start_time = time.time()
-        result = agent.invoke({"messages": [("user", query)]})
-        latency_ms = (time.time() - start_time) * 1000
-        
-        messages = result.get("messages", [])
-        answer = next(
-            (m.content for m in reversed(messages) if hasattr(m, "content") and m.content),
-            "No response"
-        )
-        
-        # Extract token usage if available
-        model_name = get_model_for_agent()
-        if hasattr(result, "usage_metadata"):
-            usage = result.usage_metadata
-            usage_tracker.log_usage(
-                model=model_name,
-                input_tokens=usage.get("input_tokens", 0),
-                output_tokens=usage.get("output_tokens", 0),
-                latency_ms=latency_ms,
-            )
-        
-        return {
-            "query": query,
-            "answer": answer,
-            "agent": f"ReACT (LangGraph + {model_name})",
-            "latency_ms": round(latency_ms, 2),
-        }
+        result = agent.invoke({"messages":[("user",query)]})
+        msgs   = result.get("messages",[])
+        answer = next((m.content for m in reversed(msgs) if hasattr(m,"content") and m.content), "No response.")
+        return {"query":query,"answer":answer,"agent":"ReACT/LangGraph","latency_ms":int((time.time()-t0)*1000)}
     except Exception as e:
         logger.error(f"Agent error: {e}")
-        return {"error": str(e), "query": query}
+        return {"error":str(e),"query":query}
