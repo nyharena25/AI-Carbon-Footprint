@@ -36,6 +36,7 @@ def _process_full_input(data: FullCalculationInput) -> list[EmissionResult]:
             kwh=item.kwh,
             country_code=item.country_code,
             method=item.method,
+            renewable_pct=item.renewable_pct,
         ))
 
     # Fuel (Scope 1)
@@ -46,22 +47,26 @@ def _process_full_input(data: FullCalculationInput) -> list[EmissionResult]:
             raise HTTPException(422, f"Unknown fuel_type: {item.fuel_type}")
         results.append(calc.fuel_combustion(ft, item.quantity))
 
+    # Fugitive Refrigerants (Scope 1)
+    for item in (data.refrigerants or []):
+        try:
+            results.append(calc.refrigerant_leakage(item.refrigerant, item.kg_leaked))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+
     # Flights (Scope 3)
     for item in (data.flights or []):
         try:
             fc = FlightClass(item.flight_class)
         except ValueError:
             raise HTTPException(422, f"Unknown flight_class: {item.flight_class}")
-        flight_res = calc.flight(
+        results.append(calc.flight(
             distance_km=item.distance_km,
             passengers=item.passengers,
             flight_class=fc,
             include_radiative_forcing=item.include_radiative_forcing,
-        )
-        if item.trips_per_year > 1:
-            flight_res.value_kgco2e *= item.trips_per_year
-            flight_res.metadata["trips_per_year"] = item.trips_per_year
-        results.append(flight_res)
+            trips_per_year=item.trips_per_year,
+        ))
 
     # Ground transport (Scope 1 or 3)
     for item in (data.transport or []):
@@ -70,9 +75,26 @@ def _process_full_input(data: FullCalculationInput) -> list[EmissionResult]:
                 vehicle_type=item.vehicle_type,
                 km=item.km,
                 occupancy=item.occupancy,
+                scope=item.scope,
             ))
         except ValueError as e:
             raise HTTPException(422, str(e))
+
+    # Freight logistics (Scope 3 Cat 4/9)
+    for item in (data.freight or []):
+        try:
+            results.append(calc.freight_transport(item.mode, item.tonne_km))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+
+    # Employee commuting (Scope 3 Cat 7)
+    for item in (data.commute or []):
+        results.append(calc.employee_commute(
+            vehicle_type=item.vehicle_type,
+            km_per_day=item.km_per_day,
+            working_days=item.working_days,
+            employees=item.employees,
+        ))
 
     # Cloud compute (Scope 2)
     for item in (data.cloud_compute or []):
@@ -88,11 +110,32 @@ def _process_full_input(data: FullCalculationInput) -> list[EmissionResult]:
             region_country=item.region_country,
         ))
 
-    # Waste (Scope 3)
+    # Waste (Scope 3 Cat 5)
     for item in (data.waste or []):
         results.append(calc.waste(item.waste_kg, item.waste_type))
 
-    # Pre-calculated / imported entries (CSV, PDF)
+    # Purchased goods & services — EEIO spend-based (Scope 3 Cat 1)
+    for item in (data.purchased_goods or []):
+        try:
+            results.append(calc.purchased_goods_spend(item.category, item.amount_usd))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+
+    # Diet / food (Scope 3)
+    for item in (data.diet or []):
+        try:
+            results.append(calc.diet(item.diet_type, item.adult_equivalents))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+
+    # Lifestyle & consumer goods (Scope 3)
+    for item in (data.lifestyle_goods or []):
+        try:
+            results.append(calc.lifestyle_goods(item.level, item.adult_equivalents))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+
+    # Pre-calculated / imported entries (CSV, Excel, PDF)
     for item in (data.custom_emissions or []):
         results.append(EmissionResult(
             value_kgco2e=item.value_kgco2e,
@@ -109,10 +152,16 @@ def _has_sources(data: FullCalculationInput) -> bool:
     return any([
         data.electricity,
         data.fuels,
+        data.refrigerants,
         data.flights,
         data.transport,
+        data.freight,
+        data.commute,
         data.cloud_compute,
         data.waste,
+        data.purchased_goods,
+        data.diet,
+        data.lifestyle_goods,
         data.custom_emissions,
     ])
 
@@ -146,8 +195,10 @@ async def calculate_footprint(data: FullCalculationInput):
 
 @router.post("/electricity", summary="Quick electricity calculation")
 async def calculate_electricity(data: ElectricityInput):
-    """Single electricity consumption calculation."""
-    result = calc.electricity_consumption(data.kwh, data.country_code, data.method)
+    """Single electricity consumption calculation (location-based or market-based)."""
+    result = calc.electricity_consumption(
+        data.kwh, data.country_code, data.method, data.renewable_pct
+    )
     return result.to_dict()
 
 
@@ -169,11 +220,13 @@ async def calculate_flight(data: FlightInput):
         fc = FlightClass(data.flight_class)
     except ValueError:
         raise HTTPException(422, f"Unknown flight_class: {data.flight_class}")
-    result = calc.flight(data.distance_km, data.passengers, fc,
-                         data.include_radiative_forcing)
-    if data.trips_per_year > 1:
-        result.value_kgco2e *= data.trips_per_year
-        result.metadata["trips_per_year"] = data.trips_per_year
+    result = calc.flight(
+        data.distance_km,
+        data.passengers,
+        fc,
+        data.include_radiative_forcing,
+        data.trips_per_year,
+    )
     return result.to_dict()
 
 
@@ -242,15 +295,25 @@ async def calculate_and_save(
 
 @router.get("/emission-factors", summary="Get all emission factors")
 async def get_emission_factors():
-    """Return all emission factors used for transparency."""
+    """Return all 2024–2025 international emission factors used for transparency."""
     from src.models.co2_calculator import (
+        COUNTRY_PROFILES,
+        DIET_FACTORS_KG_PER_YEAR,
         ELECTRICITY_FACTORS,
         FUEL_EMISSION_FACTORS,
+        REFRIGERANT_GWP100,
+        SPEND_EEIO_FACTORS,
         TRANSPORT_FACTORS,
+        WASTE_FACTORS,
     )
     return {
-        "source": "IPCC AR6, IEA 2023, ADEME Base Carbone 2023, UK DESNZ 2023",
+        "source": "Ember/IEA 2024–2025, UK DESNZ/DEFRA 2024, ADEME Base Empreinte 2024, IPCC AR6 GWP100, USEEIO v2.0",
         "electricity_kgco2e_per_kwh": ELECTRICITY_FACTORS,
         "fuel_kgco2e_per_unit": {k.value: v for k, v in FUEL_EMISSION_FACTORS.items()},
+        "refrigerant_gwp100": REFRIGERANT_GWP100,
         "transport_kgco2e_per_km": TRANSPORT_FACTORS,
+        "waste_kgco2e_per_kg": WASTE_FACTORS,
+        "spend_eeio_kgco2e_per_usd": SPEND_EEIO_FACTORS,
+        "diet_kgco2e_per_adult_year": DIET_FACTORS_KG_PER_YEAR,
+        "country_profiles": COUNTRY_PROFILES,
     }

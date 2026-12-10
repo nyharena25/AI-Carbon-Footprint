@@ -198,13 +198,33 @@ def get_agent():
         return None
 
 
-def run_carbon_agent(query: str) -> dict:
+def run_carbon_agent(query: str, system_prompt: str | None = None) -> dict:
     """Run a carbon analysis query. Returns dict with answer or error."""
+    t0 = time.time()
+    # Direct LLM call when a structured profile report prompt is supplied (faster & cleaner than ReACT loop)
+    if system_prompt is not None:
+        try:
+            llm, backend = _get_llm()
+            from langchain_core.messages import HumanMessage, SystemMessage
+
+            resp = llm.invoke([SystemMessage(content=system_prompt), HumanMessage(content=query)])
+            answer = resp.content if hasattr(resp, "content") else str(resp)
+            return {
+                "query": query,
+                "answer": answer or "No response.",
+                "agent": backend,
+                "latency_ms": int((time.time() - t0) * 1000),
+            }
+        except RuntimeError as e:
+            return {"error": str(e), "query": query}
+        except Exception as e:
+            logger.error("Direct LLM advisor error: %s", e)
+            return {"error": str(e), "query": query}
+
     agent = get_agent()
     if agent is None:
         hint = "OPENROUTER_API_KEY" if not os.getenv("OPENROUTER_API_KEY") else "OPENAI_API_KEY"
         return {"error": f"Agent unavailable — set {hint} in .env"}
-    t0 = time.time()
     try:
         result = agent.invoke({"messages": [("user", query)]})
         msgs = result.get("messages", [])

@@ -1,58 +1,53 @@
 """
-ui/utils/session.py — Session state defaults, constants, vocabulary per profile.
+ui/utils/session.py — Session state defaults, 2024–2025 country catalog, and profile context.
 """
+
+from __future__ import annotations
+
 import streamlit as st
 
-# ── Countries ─────────────────────────────────────────────────────────────────
-COUNTRIES = {
-    "France":"FR", "Germany":"DE", "United Kingdom":"GB", "Norway":"NO",
-    "Sweden":"SE", "Spain":"ES", "Italy":"IT", "Poland":"PL", "USA":"US",
-    "China":"CN", "India":"IN", "Australia":"AU", "Brazil":"BR",
-    "Canada":"CA", "Japan":"JP", "South Africa":"ZA", "World average":"WORLD",
+from src.models.co2_calculator import COUNTRY_PROFILES
+
+# Sorted country name -> ISO code map (39 countries + World average)
+COUNTRIES: dict[str, str] = {
+    meta["name"]: code
+    for code, meta in sorted(
+        COUNTRY_PROFILES.items(),
+        key=lambda kv: (kv[0] == "WORLD", kv[1]["name"]),
+    )
 }
 
-# ── Session defaults ──────────────────────────────────────────────────────────
 DEFS: dict = {
-    "step": 0, "sources": [], "report": None, "ai_report": None,
+    "step": 0,
+    "sources": [],
+    "report": None,
+    "ai_report": None,
+    "ai_source": "",
+    "advisor_chat": [],
     "backend_debug": None,
-    "company": "My Organisation", "year": 2025,
-    "user_type": None,
+    "company": "My Organisation",
+    "year": 2025,
+    "user_type": None,          # "company" | "individual" | "family"
     "user_country": "France",
     "user_country_code": "FR",
-    "user_sector": "Services",
-    "user_size": "10-50",
-    "user_objective": "Internal awareness",
-    "user_period": "annual",   # "annual" | "monthly" | "daily"
-    "_last_added_hash": "",    # duplicate-add guard
-}
-
-# ── Vocabulary per profile ────────────────────────────────────────────────────
-# Each entry: (short_label, tooltip_text) | None = hidden for this profile
-VOCAB: dict = {
-    "company": {
-        "Electricity":      ("Electricity — buildings",    "Scope 2 — purchased electricity for offices, factories, data centres. France 57 gCO₂/kWh vs Poland 773 gCO₂/kWh."),
-        "Fuel combustion":  ("Fleet & combustion",         "Scope 1 — company-owned vehicles, boilers, generators, industrial processes."),
-        "Flight":           ("Business travel — flights",  "Scope 3, Cat. 6 — total flights per year for business. Radiative forcing ×1.9 included (IPCC AR6)."),
-        "Ground transport": ("Business travel — ground",   "Scope 1 (owned fleet) or Scope 3 Cat. 7 (employee commuting)."),
-        "Cloud compute":    ("Cloud & IT infrastructure",  "Scope 2 — energy × PUE × grid intensity × (1 - renewable%). GCP 96% renewable, AWS 85%, Azure 82%."),
-        "Waste":            ("Operational waste",          "Scope 3, Cat. 5. E-waste: 7.0 kgCO₂e/kg. Glass: 0.013 kgCO₂e/kg."),
-    },
-    "individual": {
-        "Electricity":      ("Home electricity",       "Your annual kWh from your utility bill."),
-        "Fuel combustion":  ("Car & home heating",     "Petrol/diesel for your car; gas or heating oil for your home."),
-        "Flight":           ("Flights & air travel",   "Total flights per year — holidays, visits. Radiative forcing ×1.9 (IPCC AR6)."),
-        "Ground transport": ("Daily transport",        "Car, bus, train — typical travel patterns."),
-        "Cloud compute":    None,
-        "Waste":            ("Household waste",        "Your weekly bins — mixed, recycling, food waste."),
-    },
-    "family": {
-        "Electricity":      ("Family electricity bill","Total household kWh — check your utility bill."),
-        "Fuel combustion":  ("Cars & home heating",    "Fuel for all family cars and home heating."),
-        "Flight":           ("Family flights",         "All flights by all family members per year."),
-        "Ground transport": ("Family transport",       "School runs, commutes, weekend travel."),
-        "Cloud compute":    None,
-        "Waste":            ("Family waste",           "Weekly household bins."),
-    },
+    "user_period": "annual",    # "annual" | "monthly" | "daily"
+    "_last_added_hash": "",
+    # Company-specific fields
+    "user_sector": "Technology",
+    "employees_count": 50,
+    "revenue_musd": 5.0,
+    "consolidation": "Operational control",
+    "framework": "GHG Protocol + CSRD (ESRS E1)",
+    "user_objective": "Regulatory reporting (CSRD / ISO 14064-1)",
+    # Individual-specific fields
+    "ind_advanced": False,
+    # Family-specific fields
+    "fam_adults": 2,
+    "fam_teens_13_17": 0,
+    "fam_children_6_12": 1,
+    "fam_toddlers_0_5": 0,
+    "fam_home_sqm": 110,
+    "fam_heating": "natural_gas",
 }
 
 
@@ -63,16 +58,34 @@ def init_state() -> None:
             st.session_state[k] = v
 
 
-def get_vocab(cat: str):
-    utype = st.session_state.get("user_type") or "company"
-    return VOCAB.get(utype, VOCAB["company"]).get(cat)
+def get_profile_context() -> dict:
+    """Build a normalized profile context dict for calculators, charts, and AI advisor."""
+    return {
+        "user_type": st.session_state.get("user_type") or "company",
+        "company": st.session_state.get("company", "My Organisation"),
+        "year": st.session_state.get("year", 2025),
+        "country_name": st.session_state.get("user_country", "France"),
+        "country_code": st.session_state.get("user_country_code", "FR"),
+        "period": st.session_state.get("user_period", "annual"),
+        "sector": st.session_state.get("user_sector", "Technology"),
+        "employees_count": int(st.session_state.get("employees_count", 50)),
+        "revenue_musd": float(st.session_state.get("revenue_musd", 5.0)),
+        "consolidation": st.session_state.get("consolidation", "Operational control"),
+        "framework": st.session_state.get("framework", "GHG Protocol + CSRD (ESRS E1)"),
+        "objective": st.session_state.get("user_objective", ""),
+        "ind_advanced": bool(st.session_state.get("ind_advanced", False)),
+        "adults": int(st.session_state.get("fam_adults", 2)),
+        "teens_13_17": int(st.session_state.get("fam_teens_13_17", 0)),
+        "children_6_12": int(st.session_state.get("fam_children_6_12", 1)),
+        "toddlers_0_5": int(st.session_state.get("fam_toddlers_0_5", 0)),
+        "home_sqm": int(st.session_state.get("fam_home_sqm", 110)),
+        "heating": st.session_state.get("fam_heating", "natural_gas"),
+    }
 
 
 @st.cache_resource
 def get_calc():
     """Singleton CO2Calculator — cached across reruns."""
-    try:
-        from src.models.co2_calculator import CO2Calculator
-        return CO2Calculator()
-    except ImportError:
-        return None
+    from src.models.co2_calculator import CO2Calculator
+
+    return CO2Calculator()

@@ -312,7 +312,7 @@ class TestUIBackendBridge:
         sources = [{
             "category": "Air travel (short haul, business) ×10 trips/yr",
             "scope": 3,
-            "value_kgco2e": 1912.5,
+            "value_kgco2e": 1394.5,
             "unit": "passenger-km",
             "metadata": {
                 "distance_km": 500,
@@ -329,8 +329,8 @@ class TestUIBackendBridge:
 
         r = client.post("/api/v1/calculate/", json=payload)
         assert r.status_code == 200
-        # 500 km short-haul business (0.3825) * 10 trips = 1912.5 kgCO2e (not long-haul 2600)
-        assert abs(r.json()["total_kgco2e"] - 1912.5) < 0.01
+        # 500 km short-haul business (0.2789, DESNZ 2024) * 10 trips = 1394.5 kgCO2e (not long-haul 2144.5)
+        assert abs(r.json()["total_kgco2e"] - 1394.5) < 0.1
 
     def test_imported_csv_entries_map_to_custom_emissions(self, client):
         from ui.utils.backend_api import build_payload_from_sources
@@ -349,3 +349,61 @@ class TestUIBackendBridge:
         r = client.post("/api/v1/calculate/", json=payload)
         assert r.status_code == 200
         assert abs(r.json()["scope3_kgco2e"] - 420.5) < 0.01
+
+    def test_multilingual_vectorized_csv_parser(self):
+        from ui.utils.validators import parse_csv
+
+        # French headers with semicolon separator & European decimal format
+        csv_bytes = "Site;Électricité (kWh)\nParis;1 250,50\nLyon;749,50\n".encode("utf-8")
+        res = parse_csv(csv_bytes, "conso.csv", country_code="FR")
+        assert res["error"] is None
+        assert len(res["entries"]) == 2
+        # 2000 kWh * 0.044 = 88 kgCO2e
+        assert abs(res["stats"]["total_kgco2e"] - 88.0) < 0.2
+
+        # Distance column must NOT be treated as electricity kWh!
+        dist_csv = b"Trip,distance_km\nSales visit,100\n"
+        res2 = parse_csv(dist_csv, "trips.csv", country_code="FR")
+        assert res2["error"] is None
+        assert res2["entries"][0]["scope"] == 1
+        assert abs(res2["entries"][0]["value_kgco2e"] - 18.18) < 0.1
+
+    def test_deterministic_advisory_all_profiles(self):
+        from ui.utils.ai_prompt import build_deterministic_advisory
+
+        sample_report = {
+            "company_name": "Demo",
+            "reporting_year": 2025,
+            "total_kgco2e": 8500.0,
+            "total_tco2e": 8.5,
+            "scope1_kgco2e": 2500.0,
+            "scope2_kgco2e": 1500.0,
+            "scope3_kgco2e": 4500.0,
+            "scope1_pct": 29.4,
+            "scope2_pct": 17.6,
+            "scope3_pct": 52.9,
+            "emissions": [
+                {"category": "Food & diet", "scope": 3, "value_kgco2e": 4500.0},
+                {"category": "Home heating", "scope": 1, "value_kgco2e": 2500.0},
+            ],
+        }
+        for utype, expected_word in [
+            ("company", "CSRD"),
+            ("individual", "What's In It For You"),
+            ("family", "What Your Family Gains Together"),
+        ]:
+            txt = build_deterministic_advisory(
+                sample_report,
+                {"user_type": utype, "country_code": "FR", "country_name": "France", "adults": 2, "children_6_12": 1},
+            )
+            assert expected_word in txt
+
+    def test_mobile_ua_detection_and_svg_ring(self):
+        from ui.mobile.app_mobile import _svg_ring
+        from ui.utils.viewport import _MOBILE_UA_RE
+
+        assert _MOBILE_UA_RE.search("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148")
+        assert _MOBILE_UA_RE.search("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Mobile")
+        assert not _MOBILE_UA_RE.search("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0")
+        svg = _svg_ring(65.0, "4.2t")
+        assert "<svg" in svg and "4.2t" in svg

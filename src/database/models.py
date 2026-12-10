@@ -175,17 +175,23 @@ class ElectricityInput(BaseModel):
     kwh: float = Field(..., gt=0, description="Energy consumed in kWh")
     country_code: str = Field("WORLD", description="ISO 3166-1 alpha-2 country code")
     method: str = Field("location_based", description="location_based or market_based")
+    renewable_pct: float = Field(0.0, ge=0, le=100, description="Certified renewable share (%) for market_based")
 
 
 class FuelInput(BaseModel):
-    fuel_type: str = Field(..., description="petrol|diesel|natural_gas|lpg|coal|heating_oil")
+    fuel_type: str = Field(..., description="petrol|diesel|natural_gas|lpg|coal|heating_oil|jet_fuel|wood_pellets")
     quantity: float = Field(..., gt=0, description="Quantity in native unit (litre/m3/kg)")
+
+
+class RefrigerantInput(BaseModel):
+    refrigerant: str = Field(..., description="R-410A|R-134a|R-32|R-404A|R-407C|R-290|CO2_R744")
+    kg_leaked: float = Field(..., gt=0)
 
 
 class FlightInput(BaseModel):
     distance_km: float = Field(..., gt=0)
     passengers: int = Field(1, ge=1)
-    flight_class: str = Field("economy", description="economy|business|first")
+    flight_class: str = Field("economy", description="economy|premium_economy|business|first")
     trips_per_year: int = Field(1, ge=1)
     include_radiative_forcing: bool = True
 
@@ -194,6 +200,19 @@ class TransportInput(BaseModel):
     vehicle_type: str
     km: float = Field(..., gt=0)
     occupancy: int = Field(1, ge=1)
+    scope: Optional[int] = Field(None, ge=1, le=3)
+
+
+class FreightInput(BaseModel):
+    mode: str = Field(..., description="cargo_truck_full|cargo_rail|cargo_ship|cargo_air")
+    tonne_km: float = Field(..., gt=0)
+
+
+class CommuteInput(BaseModel):
+    vehicle_type: str
+    km_per_day: float = Field(..., gt=0)
+    working_days: int = Field(220, ge=1, le=366)
+    employees: int = Field(1, ge=1)
 
 
 class CloudComputeInput(BaseModel):
@@ -206,7 +225,22 @@ class CloudComputeInput(BaseModel):
 
 class WasteInput(BaseModel):
     waste_kg: float = Field(..., gt=0)
-    waste_type: str = Field("mixed", description="mixed|paper|food|plastic|electronic|glass|metal")
+    waste_type: str = Field("mixed", description="mixed|paper|food|plastic|electronic|glass|metal|compost|recycled")
+
+
+class SpendInput(BaseModel):
+    category: str
+    amount_usd: float = Field(..., gt=0)
+
+
+class DietInput(BaseModel):
+    diet_type: str = Field(..., description="vegan|vegetarian|pescatarian|low_meat|average_meat|high_meat")
+    adult_equivalents: float = Field(1.0, gt=0)
+
+
+class LifestyleGoodsInput(BaseModel):
+    level: str = Field("moderate", description="minimalist|moderate|frequent")
+    adult_equivalents: float = Field(1.0, gt=0)
 
 
 class CustomEmissionInput(BaseModel):
@@ -219,13 +253,19 @@ class CustomEmissionInput(BaseModel):
 
 class FullCalculationInput(BaseModel):
     company_name: str = ""
-    reporting_year: int = 2024
+    reporting_year: int = 2025
     electricity: Optional[list[ElectricityInput]] = None
     fuels: Optional[list[FuelInput]] = None
+    refrigerants: Optional[list[RefrigerantInput]] = None
     flights: Optional[list[FlightInput]] = None
     transport: Optional[list[TransportInput]] = None
+    freight: Optional[list[FreightInput]] = None
+    commute: Optional[list[CommuteInput]] = None
     cloud_compute: Optional[list[CloudComputeInput]] = None
     waste: Optional[list[WasteInput]] = None
+    purchased_goods: Optional[list[SpendInput]] = None
+    diet: Optional[list[DietInput]] = None
+    lifestyle_goods: Optional[list[LifestyleGoodsInput]] = None
     custom_emissions: Optional[list[CustomEmissionInput]] = None
 
 
