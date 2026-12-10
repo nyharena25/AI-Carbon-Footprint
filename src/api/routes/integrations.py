@@ -16,9 +16,17 @@ from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 
-CARBON_INTERFACE_KEY  = os.getenv("CARBON_INTERFACE_API_KEY", "")
-CLIMATIQ_KEY          = os.getenv("CLIMATIQ_API_KEY", "")
-ELECTRICITY_MAPS_KEY  = os.getenv("ELECTRICITY_MAPS_API_KEY", "")
+def _carbon_interface_key() -> str:
+    return os.getenv("CARBON_INTERFACE_API_KEY", "")
+
+
+def _climatiq_key() -> str:
+    return os.getenv("CLIMATIQ_API_KEY", "")
+
+
+def _electricity_maps_key() -> str:
+    return os.getenv("ELECTRICITY_MAPS_API_KEY", "")
+
 
 TIMEOUT = httpx.Timeout(15.0)
 
@@ -30,7 +38,8 @@ router = APIRouter()
 class CarbonInterfaceClient:
     BASE = "https://www.carboninterface.com/api/v1"
 
-    def __init__(self, api_key: str = CARBON_INTERFACE_KEY):
+    def __init__(self, api_key: Optional[str] = None):
+        api_key = _carbon_interface_key() if api_key is None else api_key
         self.headers = {
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
@@ -118,7 +127,8 @@ class CarbonInterfaceClient:
 class ClimatiqClient:
     BASE = "https://beta3.api.climatiq.io"
 
-    def __init__(self, api_key: str = CLIMATIQ_KEY):
+    def __init__(self, api_key: Optional[str] = None):
+        api_key = _climatiq_key() if api_key is None else api_key
         self.headers = {
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
@@ -182,7 +192,8 @@ class ClimatiqClient:
 class ElectricityMapsClient:
     BASE = "https://api.electricitymap.org/v3"
 
-    def __init__(self, api_key: str = ELECTRICITY_MAPS_KEY):
+    def __init__(self, api_key: Optional[str] = None):
+        api_key = _electricity_maps_key() if api_key is None else api_key
         self.headers = {"auth-token": api_key}
 
     async def carbon_intensity(self, zone: str) -> dict:
@@ -242,7 +253,7 @@ class FlightAPIRequest(BaseModel):
 @router.post("/carboninterface/electricity")
 async def carboninterface_electricity(req: ElectricityAPIRequest):
     """Real-time electricity emission from CarbonInterface API."""
-    if not CARBON_INTERFACE_KEY:
+    if not _carbon_interface_key():
         raise HTTPException(503, "CARBON_INTERFACE_API_KEY not configured")
     client = CarbonInterfaceClient()
     try:
@@ -254,7 +265,7 @@ async def carboninterface_electricity(req: ElectricityAPIRequest):
 @router.post("/carboninterface/flight")
 async def carboninterface_flight(req: FlightAPIRequest):
     """Flight emission from CarbonInterface API."""
-    if not CARBON_INTERFACE_KEY:
+    if not _carbon_interface_key():
         raise HTTPException(503, "CARBON_INTERFACE_API_KEY not configured")
     client = CarbonInterfaceClient()
     legs = [{"departure_airport": req.departure_iata,
@@ -268,7 +279,7 @@ async def carboninterface_flight(req: FlightAPIRequest):
 @router.post("/climatiq/electricity")
 async def climatiq_electricity(req: ElectricityAPIRequest):
     """Electricity emission from Climatiq API."""
-    if not CLIMATIQ_KEY:
+    if not _climatiq_key():
         raise HTTPException(503, "CLIMATIQ_API_KEY not configured")
     client = ClimatiqClient()
     try:
@@ -280,7 +291,7 @@ async def climatiq_electricity(req: ElectricityAPIRequest):
 @router.get("/electricitymaps/intensity/{zone}")
 async def electricity_maps_intensity(zone: str):
     """Real-time carbon intensity from ElectricityMaps."""
-    if not ELECTRICITY_MAPS_KEY:
+    if not _electricity_maps_key():
         raise HTTPException(503, "ELECTRICITY_MAPS_API_KEY not configured")
     client = ElectricityMapsClient()
     try:
@@ -292,7 +303,7 @@ async def electricity_maps_intensity(zone: str):
 @router.get("/electricitymaps/breakdown/{zone}")
 async def electricity_maps_breakdown(zone: str):
     """Power production breakdown from ElectricityMaps."""
-    if not ELECTRICITY_MAPS_KEY:
+    if not _electricity_maps_key():
         raise HTTPException(503, "ELECTRICITY_MAPS_API_KEY not configured")
     client = ElectricityMapsClient()
     try:
@@ -305,8 +316,8 @@ async def electricity_maps_breakdown(zone: str):
 async def integration_status():
     """Check which external APIs are configured."""
     return {
-        "carboninterface": bool(CARBON_INTERFACE_KEY),
-        "climatiq":        bool(CLIMATIQ_KEY),
-        "electricitymaps": bool(ELECTRICITY_MAPS_KEY),
+        "carboninterface": bool(_carbon_interface_key()),
+        "climatiq":        bool(_climatiq_key()),
+        "electricitymaps": bool(_electricity_maps_key()),
         "note": "Set API keys in .env to enable external integrations",
     }

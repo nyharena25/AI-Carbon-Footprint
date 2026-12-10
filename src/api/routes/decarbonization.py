@@ -1,11 +1,6 @@
 """
 src/api/routes/decarbonization.py
 Decarbonization progress tracking — /api/v1/decarbonization
-Wraps the existing decarbonization_protocol.py agent with a REST interface.
-Supports the 3 modes from the original repo:
-  1. auto        — full automatic tracking (15-20 key questions)
-  2. custom      — user-defined question
-  3. compare     — side-by-side company comparison
 """
 
 from __future__ import annotations
@@ -14,9 +9,8 @@ from datetime import datetime
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from typing import Optional
 
-from src.database.models import get_db, DecarbonizationGoalORM, FootprintReportORM
+from src.database.models import CompanyORM, DecarbonizationGoalORM, FootprintReportORM, get_db
 
 router = APIRouter()
 
@@ -32,16 +26,6 @@ class DecarbonizationGoalCreate(BaseModel):
                                   description="Target reduction % vs baseline")
     framework:      str   = Field("SBTi",
                                   description="SBTi|Paris 1.5°C|Net Zero 2050|Custom")
-
-
-class ProgressTrackingRequest(BaseModel):
-    mode:           str = Field("auto",
-                                description="auto|custom|compare")
-    company_id:     str
-    question:       Optional[str] = Field(None,
-                                          description="Required for mode=custom")
-    compare_with:   Optional[str] = Field(None,
-                                          description="Second company_id for mode=compare")
 
 
 class ProgressReport(BaseModel):
@@ -208,9 +192,10 @@ def get_progress(
     )
     yearly = _build_yearly_data(reports, goal.baseline_tco2e)
 
+    company = db.query(CompanyORM).filter(CompanyORM.id == company_id).first()
     return ProgressReport(
         company_id      = company_id,
-        company_name    = latest.company_id,   # resolved by join in full impl
+        company_name    = company.name if company else company_id,
         baseline_tco2e  = goal.baseline_tco2e,
         current_tco2e   = round(current_tco2e, 4),
         target_tco2e    = goal.target_tco2e,

@@ -20,9 +20,17 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 logger = logging.getLogger(__name__)
 
-JWT_SECRET   = os.getenv("JWT_SECRET", "change-me-in-production-min-32-chars!!")
-API_KEY      = os.getenv("API_KEY", "")
-AUTH_ENABLED = os.getenv("AUTH_ENABLED", "false").lower() == "true"
+def _jwt_secret() -> str:
+    return os.getenv("JWT_SECRET", "change-me-in-production-min-32-chars!!")
+
+
+def _api_key() -> str:
+    return os.getenv("API_KEY", "")
+
+
+def _auth_enabled() -> bool:
+    return os.getenv("AUTH_ENABLED", "false").lower() == "true"
+
 
 security = HTTPBearer(auto_error=False)
 
@@ -48,7 +56,7 @@ def create_token(subject: str, expires_in: int = 86400) -> str:
     }).encode())
     signing_input = f"{header}.{payload}"
     sig = hmac.new(
-        JWT_SECRET.encode(),
+        _jwt_secret().encode(),
         signing_input.encode(),
         hashlib.sha256,
     ).digest()
@@ -64,7 +72,7 @@ def verify_token(token: str) -> dict:
         header_b64, payload_b64, sig_b64 = parts
         signing_input = f"{header_b64}.{payload_b64}"
         expected_sig = hmac.new(
-            JWT_SECRET.encode(),
+            _jwt_secret().encode(),
             signing_input.encode(),
             hashlib.sha256,
         ).digest()
@@ -90,7 +98,7 @@ def get_current_user(
     FastAPI dependency — validates JWT or API key.
     If AUTH_ENABLED=false (default), all requests pass through.
     """
-    if not AUTH_ENABLED:
+    if not _auth_enabled():
         return {"sub": "anonymous", "auth": "disabled"}
 
     if credentials is None:
@@ -104,7 +112,8 @@ def get_current_user(
     token = credentials.credentials
 
     # Static API key check
-    if API_KEY and token == API_KEY:
+    api_key = _api_key()
+    if api_key and hmac.compare_digest(token, api_key):
         return {"sub": "api_key_user", "auth": "api_key"}
 
     # JWT check

@@ -33,7 +33,7 @@ except Exception:
     # Keep UI usable even if python-dotenv is unavailable
     pass
 
-import streamlit as st
+import streamlit as st  # noqa: E402
 
 st.set_page_config(
     page_title="CarbonOS",
@@ -42,16 +42,13 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-from ui.styles.theme      import inject_css
-from ui.utils.session     import init_state, get_calc
-from ui.utils.icons       import ico
-from ui.utils.helpers     import safe_name
-
-# ── Imports that may fail gracefully ──────────────────────────────────────────
-try:
-    from src.models.co2_calculator import ELECTRICITY_FACTORS
-except ImportError:
-    ELECTRICITY_FACTORS = {}
+from ui.components.step0_profile import render as render_profile  # noqa: E402
+from ui.components.step1_sources import render as render_sources  # noqa: E402
+from ui.components.step2_review import render as render_review  # noqa: E402
+from ui.components.step3_report import render as render_report  # noqa: E402
+from ui.styles.theme import inject_css  # noqa: E402
+from ui.utils.icons import ico  # noqa: E402
+from ui.utils.session import get_calc, init_state  # noqa: E402
 
 # ── Bootstrap ─────────────────────────────────────────────────────────────────
 inject_css()
@@ -112,11 +109,6 @@ if get_calc() is None:
     st.stop()
 
 # ── Step routing ──────────────────────────────────────────────────────────────
-from ui.components.step0_profile import render as render_profile
-from ui.components.step1_sources import render as render_sources
-from ui.components.step2_review  import render as render_review
-from ui.components.step3_report  import render as render_report
-
 if s == 0:
     render_profile()
 elif s == 1:

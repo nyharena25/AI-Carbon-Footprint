@@ -9,10 +9,10 @@ import io
 import streamlit as st
 import pandas as pd
 
-from ui.utils.icons      import ico
-from ui.utils.helpers    import fmt, period_mult, spill, add_src, add_src_flight
-from ui.utils.session    import get_vocab, get_calc, COUNTRIES
-from ui.utils.validators import rel_score, parse_csv, parse_pdf, paged_table
+from ui.utils.icons import ico
+from ui.utils.helpers import add_src, add_src_flight, fmt, period_mult, spill
+from ui.utils.session import get_calc, get_vocab
+from ui.utils.validators import paged_table, parse_csv, parse_pdf
 
 try:
     from src.models.co2_calculator import (
@@ -68,7 +68,8 @@ def render() -> None:
                 if len(uploaded.getvalue()) > 50*1024*1024:
                     st.error("File too large — max 50 MB.")
                 else:
-                    fb = uploaded.getvalue(); name = uploaded.name.lower()
+                    fb = uploaded.getvalue()
+                    name = uploaded.name.lower()
                     with st.spinner("Validating…"):
                         if name.endswith(".pdf"):
                             result = parse_pdf(fb)
@@ -94,7 +95,9 @@ def render() -> None:
                     if result.get("error"):
                         st.markdown(f'<div class="ber">{result["error"]}</div>', unsafe_allow_html=True)
                     else:
-                        entries = result["entries"]; stats = result.get("stats", {}); dfr = result.get("df")
+                        entries = result["entries"]
+                        stats = result.get("stats", {})
+                        dfr = result.get("df")
                         st.markdown(
                             f'<div class="bok">{ico("check",13,"var(--ok)")} &nbsp;'
                             f'<strong>{len(entries):,}</strong> entries — <strong>{fmt(stats.get("total_kgco2e",0))}</strong></div>',
@@ -122,8 +125,10 @@ def render() -> None:
                             else:
                                 for e in entries:
                                     st.session_state.sources.append(e)
-                            st.session_state.report = None; st.session_state.ai_report = None
-                            st.success(f"Imported {len(entries):,} entries."); st.rerun()
+                            st.session_state.report = None
+                            st.session_state.ai_report = None
+                            st.success(f"Imported {len(entries):,} entries.")
+                            st.rerun()
 
         # Manual source forms
         st.markdown("<div class='stitle'>Add source</div>", unsafe_allow_html=True)
@@ -177,15 +182,19 @@ def render() -> None:
             if mult > 1:
                 st.markdown(f'<div class="tip" style="font-size:.72rem">{ico("clock",11,"var(--brand)")} &nbsp;{fmt(r.value_kgco2e)} × {mult} ({p_lbl}) = <strong>{fmt(annualised)} / year</strong></div>', unsafe_allow_html=True)
             if st.button("Add source", type="primary", key="ae", disabled=(kwh <= 0)):
-                if add_src(r): st.success(f"Added {fmt(annualised)}"); st.rerun()
+                if add_src(r):
+                    st.success(f"Added {fmt(annualised)}")
+                    st.rerun()
 
         # ── Fuel combustion ────────────────────────────────────────────────────
         elif src_type == "Fuel combustion":
             FUELS = {"Petrol / Gasoline":("petrol","litres"),"Diesel":("diesel","litres"),"Natural Gas":("natural_gas","m³"),"LPG":("lpg","litres"),"Coal":("coal","kg"),"Heating Oil":("heating_oil","litres")}
             c1, c2 = st.columns(2)
-            with c1: fl = st.selectbox("Fuel type", list(FUELS.keys()))
+            with c1:
+                fl = st.selectbox("Fuel type", list(FUELS.keys()))
             fk, unit = FUELS[fl]
-            with c2: qty = st.number_input(f"Quantity ({unit})", 0.0, value=source_default_value, step=5.0)
+            with c2:
+                qty = st.number_input(f"Quantity ({unit})", 0.0, value=source_default_value, step=5.0)
             r = calc.fuel_combustion(FuelType(fk), qty)
             mult, p_lbl, p_unit = period_mult()
             annualised = r.value_kgco2e * mult
@@ -199,7 +208,9 @@ def render() -> None:
             if mult > 1:
                 st.markdown(f'<div class="tip" style="font-size:.72rem">{ico("clock",11,"var(--brand)")} &nbsp;{fmt(r.value_kgco2e)} × {mult} ({p_lbl}) = <strong>{fmt(annualised)} / year</strong></div>', unsafe_allow_html=True)
             if st.button("Add source", type="primary", key="af", disabled=(qty <= 0)):
-                if add_src(r): st.success(f"Added {fmt(annualised)}"); st.rerun()
+                if add_src(r):
+                    st.success(f"Added {fmt(annualised)}")
+                    st.rerun()
 
         # ── Flight — FIXED: trips/year, NOT period multiplier ──────────────────
         elif src_type == "Flight":
@@ -212,10 +223,14 @@ def render() -> None:
                 unsafe_allow_html=True,
             )
             c1, c2, c3, c4 = st.columns(4)
-            with c1: km   = st.number_input("Distance per trip (km)", 0.0, value=0.0, step=100.0, help="Paris→NYC ≈ 5,840 km one way.")
-            with c2: pax  = st.number_input("Passengers", 1, value=1)
-            with c3: cls  = st.selectbox("Cabin", ["Economy","Business","First"])
-            with c4: trips = st.number_input("Trips / year", 1, value=1, step=1, help="Round trips count as 2. Example: 2 round trips = 4.")
+            with c1:
+                km = st.number_input("Distance per trip (km)", 0.0, value=0.0, step=100.0, help="Paris→NYC ≈ 5,840 km one way.")
+            with c2:
+                pax = st.number_input("Passengers", 1, value=1)
+            with c3:
+                cls = st.selectbox("Cabin", ["Economy","Business","First"])
+            with c4:
+                trips = st.number_input("Trips / year", 1, value=1, step=1, help="Round trips count as 2. Example: 2 round trips = 4.")
             haul = "short" if km<1500 else "medium" if km<3500 else "long"
             r = calc.flight(km, pax, FlightClass(cls.lower()))
             annual_total = r.value_kgco2e * trips
@@ -234,15 +249,20 @@ def render() -> None:
                     unsafe_allow_html=True,
                 )
             if st.button("Add source", type="primary", key="afl", disabled=(km <= 0)):
-                if add_src_flight(r, trips): st.success(f"Added {fmt(annual_total)} /yr"); st.rerun()
+                if add_src_flight(r, trips):
+                    st.success(f"Added {fmt(annual_total)} /yr")
+                    st.rerun()
 
         # ── Ground transport ───────────────────────────────────────────────────
         elif src_type == "Ground transport":
             VEHS = {"Car · Petrol medium":"car_petrol_medium","Car · Petrol large":"car_petrol_large","Car · Diesel medium":"car_diesel_medium","Car · Electric":"car_electric","Motorcycle":"motorcycle","Bus":"bus","Train · intercity":"train_intercity","Train · TGV":"train_tgv","Metro":"metro"}
             c1, c2, c3 = st.columns(3)
-            with c1: vl  = st.selectbox("Vehicle", list(VEHS.keys()))
-            with c2: vkm = st.number_input("km", 0.0, value=source_default_value, step=5.0)
-            with c3: occ = st.number_input("Occupants", 1, value=1)
+            with c1:
+                vl = st.selectbox("Vehicle", list(VEHS.keys()))
+            with c2:
+                vkm = st.number_input("km", 0.0, value=source_default_value, step=5.0)
+            with c3:
+                occ = st.number_input("Occupants", 1, value=1)
             try:
                 r = calc.vehicle_km(VEHS[vl], vkm, occ)
                 mult, p_lbl, p_unit = period_mult()
@@ -257,7 +277,9 @@ def render() -> None:
                 if mult > 1:
                     st.markdown(f'<div class="tip" style="font-size:.72rem">{ico("clock",11,"var(--brand)")} &nbsp;{fmt(r.value_kgco2e)} × {mult} ({p_lbl}) = <strong>{fmt(annualised)} / year</strong></div>', unsafe_allow_html=True)
                 if st.button("Add source", type="primary", key="at", disabled=(vkm <= 0)):
-                    if add_src(r): st.success(f"Added {fmt(annualised)}"); st.rerun()
+                    if add_src(r):
+                        st.success(f"Added {fmt(annualised)}")
+                        st.rerun()
             except ValueError as e:
                 st.error(str(e))
 
@@ -285,14 +307,18 @@ def render() -> None:
             if mult > 1:
                 st.markdown(f'<div class="tip" style="font-size:.72rem">{ico("clock",11,"var(--brand)")} &nbsp;{fmt(r.value_kgco2e)} × {mult} ({p_lbl}) = <strong>{fmt(annualised)} / year</strong></div>', unsafe_allow_html=True)
             if st.button("Add source", type="primary", key="ac", disabled=(cpu_h <= 0 and gpu_h <= 0)):
-                if add_src(r): st.success(f"Added {fmt(annualised)}"); st.rerun()
+                if add_src(r):
+                    st.success(f"Added {fmt(annualised)}")
+                    st.rerun()
 
         # ── Waste ──────────────────────────────────────────────────────────────
         elif src_type == "Waste":
             WASTES = {"Mixed waste":"mixed","Paper / cardboard":"paper","Food waste":"food","Plastic":"plastic","Electronic waste":"electronic","Glass":"glass","Metal":"metal"}
             c1, c2 = st.columns(2)
-            with c1: wl  = st.selectbox("Waste type", list(WASTES.keys()))
-            with c2: wkg = st.number_input("kg", 0.0, value=source_default_value, step=5.0)
+            with c1:
+                wl = st.selectbox("Waste type", list(WASTES.keys()))
+            with c2:
+                wkg = st.number_input("kg", 0.0, value=source_default_value, step=5.0)
             r = calc.waste(wkg, WASTES[wl])
             mult, p_lbl, p_unit = period_mult()
             annualised = r.value_kgco2e * mult
@@ -306,7 +332,9 @@ def render() -> None:
             if mult > 1:
                 st.markdown(f'<div class="tip" style="font-size:.72rem">{ico("clock",11,"var(--brand)")} &nbsp;{fmt(r.value_kgco2e)} × {mult} ({p_lbl}) = <strong>{fmt(annualised)} / year</strong></div>', unsafe_allow_html=True)
             if st.button("Add source", type="primary", key="aw", disabled=(wkg <= 0)):
-                if add_src(r): st.success(f"Added {fmt(annualised)}"); st.rerun()
+                if add_src(r):
+                    st.success(f"Added {fmt(annualised)}")
+                    st.rerun()
 
     # ── Right panel ────────────────────────────────────────────────────────────
     with right:
@@ -362,7 +390,8 @@ def render() -> None:
             ca, cb = st.columns(2)
             with ca:
                 if st.button("Review & analyse  →", type="primary", use_container_width=True):
-                    st.session_state.step = 2; st.rerun()
+                    st.session_state.step = 2
+                    st.rerun()
             with cb:
                 if st.button("Clear all", type="secondary", use_container_width=True):
                     st.session_state.sources = []
@@ -372,5 +401,6 @@ def render() -> None:
         else:
             st.button("Review & analyse  →", type="primary", disabled=True, use_container_width=True)
         if st.button("← Edit profile", type="secondary", use_container_width=True, key="back0"):
-            st.session_state.step = 0; st.rerun()
+            st.session_state.step = 0
+            st.rerun()
         st.markdown("</div>", unsafe_allow_html=True)

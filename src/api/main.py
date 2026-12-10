@@ -4,16 +4,25 @@ GHG Protocol compliant · Scope 1, 2, 3 · Multi-API integration
 """
 
 from contextlib import asynccontextmanager
+import logging
+
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
-import logging
 
-from src.database.models import create_tables
-from src.api.routes import (
-    calculate, companies, reports, integrations,
-    decarbonization, auth, agent,
+load_dotenv(override=False)
+
+from src.database.models import create_tables  # noqa: E402
+from src.api.routes import (  # noqa: E402
+    agent,
+    auth,
+    calculate,
+    companies,
+    decarbonization,
+    integrations,
+    reports,
 )
 
 logging.basicConfig(level=logging.INFO)

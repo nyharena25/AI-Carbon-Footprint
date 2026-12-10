@@ -3,13 +3,17 @@ conftest.py — shared pytest fixtures
 In-memory SQLite for all tests. Compatible with pytest-asyncio >= 1.0
 """
 
-import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+import os
 
-from src.database.models import Base, get_db
-from src.api.main import app
+os.environ["DATABASE_URL"] = "sqlite:///:memory:"
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import create_engine  # noqa: E402
+from sqlalchemy.orm import sessionmaker  # noqa: E402
+
+from src.database.models import Base, get_db  # noqa: E402
+from src.api.main import app  # noqa: E402
 
 TEST_DATABASE_URL = "sqlite:///:memory:"
 

@@ -4,13 +4,14 @@ Run: pytest tests/ -v --cov=src --cov-report=term-missing
 """
 
 import pytest
-from fastapi.testclient import TestClient
 
 # ─── Unit Tests: CO2Calculator ────────────────────────────────────────────────
 
 from src.models.co2_calculator import (
-    CO2Calculator, FuelType, FlightClass, FlightHaul,
-    CloudProvider, ELECTRICITY_FACTORS
+    CO2Calculator,
+    CloudProvider,
+    FlightClass,
+    FuelType,
 )
 
 calc = CO2Calculator()
@@ -113,6 +114,16 @@ class TestVehicleTransport:
         with pytest.raises(ValueError, match="Unknown vehicle type"):
             calc.vehicle_km("flying_carpet", km=100)
 
+    def test_freight_and_commute(self):
+        freight = calc.freight_transport("cargo_ship", tonne_km=1000)
+        assert freight.scope == 3
+        assert abs(freight.value_kgco2e - 10.7) < 0.01
+        with pytest.raises(ValueError):
+            calc.freight_transport("teleport", tonne_km=10)
+        commute = calc.employee_commute("train_tgv", km_per_day=50, working_days=200, employees=2)
+        assert commute.scope == 3
+        assert abs(commute.value_kgco2e - 46.0) < 0.01
+
 
 class TestCloudCompute:
     def test_gcp_lower_than_generic(self):
@@ -192,25 +203,21 @@ class TestReport:
 
 # ─── Integration Tests: FastAPI ───────────────────────────────────────────────
 
-from src.api.main import app
-
-client = TestClient(app)
-
 
 class TestAPIHealth:
-    def test_root(self):
+    def test_root(self, client):
         r = client.get("/")
         assert r.status_code == 200
         assert r.json()["status"] == "running"
 
-    def test_health(self):
+    def test_health(self, client):
         r = client.get("/api/health")
         assert r.status_code == 200
         assert r.json()["status"] == "healthy"
 
 
 class TestCalculateAPI:
-    def test_electricity_endpoint(self):
+    def test_electricity_endpoint(self, client):
         r = client.post("/api/v1/calculate/electricity", json={
             "kwh": 1000, "country_code": "FR"
         })
@@ -219,27 +226,27 @@ class TestCalculateAPI:
         assert "value_kgco2e" in data
         assert abs(data["value_kgco2e"] - 57.1) < 0.1
 
-    def test_fuel_endpoint(self):
+    def test_fuel_endpoint(self, client):
         r = client.post("/api/v1/calculate/fuel", json={
             "fuel_type": "diesel", "quantity": 100
         })
         assert r.status_code == 200
         assert r.json()["value_kgco2e"] > 0
 
-    def test_flight_endpoint(self):
+    def test_flight_endpoint(self, client):
         r = client.post("/api/v1/calculate/flight", json={
             "distance_km": 8000, "passengers": 2, "flight_class": "economy"
         })
         assert r.status_code == 200
         assert r.json()["scope"] == 3
 
-    def test_cloud_endpoint(self):
+    def test_cloud_endpoint(self, client):
         r = client.post("/api/v1/calculate/cloud", json={
             "provider": "gcp", "cpu_hours": 100
         })
         assert r.status_code == 200
 
-    def test_full_calculation(self):
+    def test_full_calculation(self, client):
         r = client.post("/api/v1/calculate/", json={
             "company_name": "TestCorp",
             "reporting_year": 2024,
@@ -253,19 +260,19 @@ class TestCalculateAPI:
         assert "equivalents" in data
         assert "trees_needed_per_year" in data["equivalents"]
 
-    def test_empty_request_422(self):
+    def test_empty_request_422(self, client):
         r = client.post("/api/v1/calculate/", json={
             "company_name": "Empty", "reporting_year": 2024
         })
         assert r.status_code == 422
 
-    def test_invalid_fuel_type_422(self):
+    def test_invalid_fuel_type_422(self, client):
         r = client.post("/api/v1/calculate/fuel", json={
             "fuel_type": "unicorn_gas", "quantity": 10
         })
         assert r.status_code == 422
 
-    def test_emission_factors_endpoint(self):
+    def test_emission_factors_endpoint(self, client):
         r = client.get("/api/v1/calculate/emission-factors")
         assert r.status_code == 200
         data = r.json()
@@ -274,7 +281,7 @@ class TestCalculateAPI:
 
 
 class TestCompaniesAPI:
-    def test_create_company(self):
+    def test_create_company(self, client):
         r = client.post("/api/v1/companies/", json={
             "name": "TestCompany_unique_123",
             "sector": "technology",
@@ -285,18 +292,18 @@ class TestCompaniesAPI:
         assert "id" in data
         assert data["name"] == "TestCompany_unique_123"
 
-    def test_list_companies(self):
+    def test_list_companies(self, client):
         r = client.get("/api/v1/companies/")
         assert r.status_code == 200
         assert isinstance(r.json(), list)
 
-    def test_get_nonexistent_company(self):
+    def test_get_nonexistent_company(self, client):
         r = client.get("/api/v1/companies/nonexistent-id-xyz")
         assert r.status_code == 404
 
 
 class TestIntegrationsAPI:
-    def test_status_endpoint(self):
+    def test_status_endpoint(self, client):
         r = client.get("/api/v1/integrations/status")
         assert r.status_code == 200
         data = r.json()
@@ -304,13 +311,13 @@ class TestIntegrationsAPI:
         assert "climatiq" in data
         assert "electricitymaps" in data
 
-    def test_carboninterface_no_key_503(self):
+    def test_carboninterface_no_key_503(self, client, monkeypatch):
         """Without API key, should return 503."""
+        monkeypatch.delenv("CARBON_INTERFACE_API_KEY", raising=False)
         r = client.post("/api/v1/integrations/carboninterface/electricity", json={
             "kwh": 100, "country_code": "FR"
         })
-        # 503 when no key, or 200 if key is set
-        assert r.status_code in (200, 503)
+        assert r.status_code == 503
 
 
 # ─── Validation: GHG Protocol benchmarks ─────────────────────────────────────

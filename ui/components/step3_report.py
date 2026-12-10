@@ -135,10 +135,13 @@ def render() -> None:
         max_val   = sorted_em[0]["value_kgco2e"]
 
         def priority(pct):
-            if pct >= 50: return ("#C0392B","#FDF0EE","Major source")
-            if pct >= 25: return ("#D97706","#FEF3C7","High impact")
-            if pct >= 10: return ("#B7770D","#FEF9EE","Moderate")
-            return             ("#15803D","#DCFCE7","Low impact")
+            if pct >= 50:
+                return ("#C0392B", "#FDF0EE", "Major source")
+            if pct >= 25:
+                return ("#D97706", "#FEF3C7", "High impact")
+            if pct >= 10:
+                return ("#B7770D", "#FEF9EE", "Moderate")
+            return ("#15803D", "#DCFCE7", "Low impact")
 
         rows_html = ""
         for e in sorted_em:
@@ -297,8 +300,8 @@ def render() -> None:
     elif not HAS_AI:
         st.markdown("<div class='stitle'>AI Analysis</div>", unsafe_allow_html=True)
         st.markdown(
-            f'<div class="binf">Set <code>OPENROUTER_API_KEY</code> or <code>OPENAI_API_KEY</code> '
-            f'in <code>.env</code> to enable the AI narrative report.</div>',
+            '<div class="binf">Set <code>OPENROUTER_API_KEY</code> or <code>OPENAI_API_KEY</code> '
+            'in <code>.env</code> to enable the AI narrative report.</div>',
             unsafe_allow_html=True,
         )
 

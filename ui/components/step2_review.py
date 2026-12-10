@@ -13,7 +13,9 @@ from ui.utils.backend_api import calculate_report, health_check, get_backend_bas
 def render() -> None:
     if not st.session_state.sources:
         st.markdown('<div class="bwn">No sources added yet.</div>', unsafe_allow_html=True)
-        if st.button("← Go back"): st.session_state.step = 1; st.rerun()
+        if st.button("← Go back"):
+            st.session_state.step = 1
+            st.rerun()
         return
 
     utype  = st.session_state.user_type or "company"
@@ -87,7 +89,8 @@ def render() -> None:
     cb1, cb2 = st.columns(2)
     with cb1:
         if st.button("← Edit sources", type="secondary"):
-            st.session_state.step = 1; st.rerun()
+            st.session_state.step = 1
+            st.rerun()
     with cb2:
         btn_lbl = "Generate AI report" if HAS_AI else "Generate report"
         if st.button(btn_lbl, type="primary"):

@@ -74,14 +74,21 @@ LLBL = {"exemplary":"EXEMPLARY","good":"GOOD","moderate":"TO IMPROVE","high":"HI
 
 
 def climate_ctx(kg: float) -> dict:
-    paris = 2500; globe = 6300; eu = 8200
+    paris = 2500
+    globe = 6300
+    eu = 8200
     pct = kg / paris * 100
     days = kg / (paris / 365)
-    if pct < 10:    lv, msg = "exemplary", "Excellent — well within the Paris 1.5°C trajectory."
-    elif pct < 30:  lv, msg = "good",      "Below global average — approaching Paris targets."
-    elif pct < 60:  lv, msg = "moderate",  "Moderate footprint — reduction measures recommended."
-    elif pct < 100: lv, msg = "high",      "Approaching the annual Paris budget — significant action needed."
-    else:           lv, msg = "critical",  f"Exceeds Paris 1.5°C annual budget by {pct/100:.1f}× — urgent action."
+    if pct < 10:
+        lv, msg = "exemplary", "Excellent — well within the Paris 1.5°C trajectory."
+    elif pct < 30:
+        lv, msg = "good", "Below global average — approaching Paris targets."
+    elif pct < 60:
+        lv, msg = "moderate", "Moderate footprint — reduction measures recommended."
+    elif pct < 100:
+        lv, msg = "high", "Approaching the annual Paris budget — significant action needed."
+    else:
+        lv, msg = "critical", f"Exceeds Paris 1.5°C annual budget by {pct/100:.1f}× — urgent action."
     return {
         "level": lv, "msg": msg,
         "pct_paris": round(pct, 1), "days_paris": round(days, 1),

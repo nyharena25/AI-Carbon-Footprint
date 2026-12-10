@@ -4,7 +4,6 @@ Covers: auth, companies CRUD, decarbonization goals/progress, agent endpoint.
 """
 
 import pytest
-from fastapi.testclient import TestClient
 
 
 class TestAuth:
@@ -58,6 +57,33 @@ class TestJWTUtils:
         token = create_token("user", expires_in=-1)  # already expired
         with pytest.raises(ValueError, match="expired"):
             verify_token(token)
+
+    def test_get_current_user_when_auth_enabled(self, monkeypatch):
+        from fastapi import HTTPException
+        from fastapi.security import HTTPAuthorizationCredentials
+        from src.api.middleware.auth import create_token, get_current_user
+
+        monkeypatch.setenv("AUTH_ENABLED", "true")
+        monkeypatch.setenv("API_KEY", "secret-api-key")
+
+        with pytest.raises(HTTPException) as exc:
+            get_current_user(None)
+        assert exc.value.status_code == 401
+
+        assert get_current_user(
+            HTTPAuthorizationCredentials(scheme="Bearer", credentials="secret-api-key")
+        )["auth"] == "api_key"
+
+        token = create_token("alice")
+        assert get_current_user(
+            HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
+        )["sub"] == "alice"
+
+        with pytest.raises(HTTPException) as bad:
+            get_current_user(
+                HTTPAuthorizationCredentials(scheme="Bearer", credentials="bad.token.here")
+            )
+        assert bad.value.status_code == 401
 
 
 class TestCompaniesFullCRUD:
@@ -161,19 +187,18 @@ class TestAgentEndpoint:
         assert len(r.json()["examples"]) >= 3
 
     def test_query_no_api_key_returns_error(self, client, monkeypatch):
-        """Without OpenAI key, agent returns error dict (not 500)."""
+        """Without OpenAI/OpenRouter key, agent returns error dict (not 500)."""
         monkeypatch.setenv("OPENAI_API_KEY", "")
-        # Reset cached agent
+        monkeypatch.setenv("OPENROUTER_API_KEY", "")
         import src.utils.carbon_agent as ca
-        ca._agent_executor = None
+        ca._agent = None
 
         r = client.post("/api/v1/agent/query", json={
             "query": "How much CO2 does 1000 kWh produce in France?"
         })
         assert r.status_code == 200
         data = r.json()
-        # Should return error dict, not crash
-        assert "error" in data or "answer" in data
+        assert "error" in data
 
 
 class TestCalculateSaveAndRetrieve:
@@ -230,3 +255,97 @@ class TestCalculateSaveAndRetrieve:
         report_id = r.json()["report_id"]
         r2 = client.patch(f"/api/v1/reports/{report_id}/status?status=hacked")
         assert r2.status_code == 422
+
+    def test_save_unknown_company_404(self, client):
+        r = client.post(
+            "/api/v1/calculate/save?company_id=does-not-exist",
+            json={
+                "company_name": "Ghost Corp",
+                "reporting_year": 2024,
+                "electricity": [{"kwh": 1000, "country_code": "FR"}],
+            },
+        )
+        assert r.status_code == 404
+
+    def test_progress_returns_real_company_name(self, client, sample_company):
+        client.post("/api/v1/decarbonization/goals", json={
+            "company_id": sample_company["id"],
+            "target_year": 2040,
+            "baseline_year": 2023,
+            "baseline_tco2e": 100.0,
+            "reduction_pct": 50.0,
+            "framework": "SBTi",
+        })
+        client.post(
+            f"/api/v1/calculate/save?company_id={sample_company['id']}",
+            json={
+                "company_name": sample_company["name"],
+                "reporting_year": 2024,
+                "electricity": [{"kwh": 10000, "country_code": "FR"}],
+            },
+        )
+        r = client.get(f"/api/v1/decarbonization/progress/{sample_company['id']}")
+        assert r.status_code == 200
+        assert r.json()["company_name"] == sample_company["name"]
+
+    def test_compare_two_companies(self, client, sample_company):
+        other = client.post("/api/v1/companies/", json={"name": "Compare Peer Corp", "country": "DE"}).json()
+        client.post(
+            f"/api/v1/calculate/save?company_id={sample_company['id']}",
+            json={"company_name": sample_company["name"], "reporting_year": 2024, "electricity": [{"kwh": 5000, "country_code": "FR"}]},
+        )
+        client.post(
+            f"/api/v1/calculate/save?company_id={other['id']}",
+            json={"company_name": other["name"], "reporting_year": 2024, "electricity": [{"kwh": 5000, "country_code": "DE"}]},
+        )
+        r = client.get(f"/api/v1/decarbonization/compare/{sample_company['id']}/{other['id']}")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["lower_footprint_id"] == sample_company["id"]
+        assert data["delta_tco2e"] > 0
+
+
+class TestUIBackendBridge:
+    def test_short_haul_multiple_trips_keeps_short_haul_factor(self, client):
+        from ui.utils.backend_api import build_payload_from_sources
+
+        sources = [{
+            "category": "Air travel (short haul, business) ×10 trips/yr",
+            "scope": 3,
+            "value_kgco2e": 1912.5,
+            "unit": "passenger-km",
+            "metadata": {
+                "distance_km": 500,
+                "passengers": 1,
+                "class": "business",
+                "trips_per_year": 10,
+                "radiative_forcing_included": True,
+            },
+        }]
+        payload, unmapped = build_payload_from_sources(sources, "TestCo", 2025)
+        assert unmapped == []
+        assert payload["flights"][0]["distance_km"] == 500
+        assert payload["flights"][0]["trips_per_year"] == 10
+
+        r = client.post("/api/v1/calculate/", json=payload)
+        assert r.status_code == 200
+        # 500 km short-haul business (0.3825) * 10 trips = 1912.5 kgCO2e (not long-haul 2600)
+        assert abs(r.json()["total_kgco2e"] - 1912.5) < 0.01
+
+    def test_imported_csv_entries_map_to_custom_emissions(self, client):
+        from ui.utils.backend_api import build_payload_from_sources
+
+        sources = [{
+            "category": "Supplier freight",
+            "scope": 3,
+            "value_kgco2e": 420.5,
+            "unit": "kgCO2e",
+            "metadata": {"source": "csv", "column": "co2e_kg"},
+        }]
+        payload, unmapped = build_payload_from_sources(sources, "TestCo", 2025)
+        assert unmapped == []
+        assert len(payload["custom_emissions"]) == 1
+
+        r = client.post("/api/v1/calculate/", json=payload)
+        assert r.status_code == 200
+        assert abs(r.json()["scope3_kgco2e"] - 420.5) < 0.01

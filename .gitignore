@@ -3,7 +3,7 @@
 *.env
 !.env.example
 
-# Database files — never commit
+# Database files
 *.db
 *.sqlite
 *.sqlite3
@@ -17,10 +17,11 @@ venv/
 .venv/
 env/
 
-# Duplicate/temp files — clean these up
-*copy.py
-* copy.py
-*copy*.py
+# Test & lint caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 
 # IDE
 .vscode/

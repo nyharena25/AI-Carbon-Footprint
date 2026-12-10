@@ -7,10 +7,16 @@ from fastapi import APIRouter, HTTPException, Depends
 from sqlalchemy.orm import Session
 
 from src.database.models import (
-    get_db, FootprintReportORM, EmissionEntryORM,
-    FullCalculationInput, CalculationResponse,
-    ElectricityInput, FuelInput, FlightInput,
-    TransportInput, CloudComputeInput, WasteInput,
+    CalculationResponse,
+    CloudComputeInput,
+    CompanyORM,
+    ElectricityInput,
+    EmissionEntryORM,
+    FlightInput,
+    FootprintReportORM,
+    FuelInput,
+    FullCalculationInput,
+    get_db,
 )
 from src.models.co2_calculator import (
     CO2Calculator, FuelType, FlightClass, CloudProvider, EmissionResult
@@ -46,12 +52,16 @@ def _process_full_input(data: FullCalculationInput) -> list[EmissionResult]:
             fc = FlightClass(item.flight_class)
         except ValueError:
             raise HTTPException(422, f"Unknown flight_class: {item.flight_class}")
-        results.append(calc.flight(
+        flight_res = calc.flight(
             distance_km=item.distance_km,
             passengers=item.passengers,
             flight_class=fc,
             include_radiative_forcing=item.include_radiative_forcing,
-        ))
+        )
+        if item.trips_per_year > 1:
+            flight_res.value_kgco2e *= item.trips_per_year
+            flight_res.metadata["trips_per_year"] = item.trips_per_year
+        results.append(flight_res)
 
     # Ground transport (Scope 1 or 3)
     for item in (data.transport or []):
@@ -82,7 +92,29 @@ def _process_full_input(data: FullCalculationInput) -> list[EmissionResult]:
     for item in (data.waste or []):
         results.append(calc.waste(item.waste_kg, item.waste_type))
 
+    # Pre-calculated / imported entries (CSV, PDF)
+    for item in (data.custom_emissions or []):
+        results.append(EmissionResult(
+            value_kgco2e=item.value_kgco2e,
+            scope=item.scope,
+            category=item.category,
+            unit=item.unit,
+            metadata=item.metadata,
+        ))
+
     return results
+
+
+def _has_sources(data: FullCalculationInput) -> bool:
+    return any([
+        data.electricity,
+        data.fuels,
+        data.flights,
+        data.transport,
+        data.cloud_compute,
+        data.waste,
+        data.custom_emissions,
+    ])
 
 
 @router.post("/", response_model=CalculationResponse, summary="Calculate full carbon footprint")
@@ -94,8 +126,7 @@ async def calculate_footprint(data: FullCalculationInput):
     and Scope 3 (flights, freight, waste) inputs.
     Returns total kgCO2e broken down by scope with equivalents.
     """
-    if not any([data.electricity, data.fuels, data.flights,
-                data.transport, data.cloud_compute, data.waste]):
+    if not _has_sources(data):
         raise HTTPException(422, "At least one emission source is required.")
 
     results = _process_full_input(data)
@@ -140,6 +171,9 @@ async def calculate_flight(data: FlightInput):
         raise HTTPException(422, f"Unknown flight_class: {data.flight_class}")
     result = calc.flight(data.distance_km, data.passengers, fc,
                          data.include_radiative_forcing)
+    if data.trips_per_year > 1:
+        result.value_kgco2e *= data.trips_per_year
+        result.metadata["trips_per_year"] = data.trips_per_year
     return result.to_dict()
 
 
@@ -167,6 +201,12 @@ async def calculate_and_save(
     db: Session = Depends(get_db),
 ):
     """Calculate footprint and save to database for tracking."""
+    if not _has_sources(data):
+        raise HTTPException(422, "At least one emission source is required.")
+    company = db.query(CompanyORM).filter(CompanyORM.id == company_id).first()
+    if not company:
+        raise HTTPException(404, "Company not found")
+
     results = _process_full_input(data)
     report  = calc.build_report(results, data.company_name, data.reporting_year)
     d       = report.to_dict()
@@ -204,8 +244,9 @@ async def calculate_and_save(
 async def get_emission_factors():
     """Return all emission factors used for transparency."""
     from src.models.co2_calculator import (
-        FUEL_EMISSION_FACTORS, ELECTRICITY_FACTORS,
-        TRANSPORT_FACTORS, CLOUD_FACTORS
+        ELECTRICITY_FACTORS,
+        FUEL_EMISSION_FACTORS,
+        TRANSPORT_FACTORS,
     )
     return {
         "source": "IPCC AR6, IEA 2023, ADEME Base Carbone 2023, UK DESNZ 2023",

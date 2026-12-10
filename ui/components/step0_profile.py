@@ -6,8 +6,8 @@ Period mode determines how entered quantities are annualised.
 """
 import streamlit as st
 
-from ui.utils.icons   import ico
-from ui.utils.session import COUNTRIES, get_calc
+from ui.utils.icons import ico
+from ui.utils.session import COUNTRIES
 
 try:
     from src.models.co2_calculator import ELECTRICITY_FACTORS

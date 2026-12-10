@@ -12,9 +12,7 @@ from sqlalchemy import (
     create_engine, Column, String, Float, Integer,
     DateTime, JSON, ForeignKey, Text, Index
 )
-from sqlalchemy.orm import (
-    DeclarativeBase, relationship, Session, sessionmaker
-)
+from sqlalchemy.orm import DeclarativeBase, relationship, sessionmaker
 from pydantic import BaseModel, Field, ConfigDict
 
 
@@ -188,6 +186,7 @@ class FlightInput(BaseModel):
     distance_km: float = Field(..., gt=0)
     passengers: int = Field(1, ge=1)
     flight_class: str = Field("economy", description="economy|business|first")
+    trips_per_year: int = Field(1, ge=1)
     include_radiative_forcing: bool = True
 
 
@@ -210,6 +209,14 @@ class WasteInput(BaseModel):
     waste_type: str = Field("mixed", description="mixed|paper|food|plastic|electronic|glass|metal")
 
 
+class CustomEmissionInput(BaseModel):
+    scope: int = Field(..., ge=1, le=3)
+    category: str
+    value_kgco2e: float = Field(..., gt=0)
+    unit: str = "kgCO2e"
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
 class FullCalculationInput(BaseModel):
     company_name: str = ""
     reporting_year: int = 2024
@@ -219,6 +226,7 @@ class FullCalculationInput(BaseModel):
     transport: Optional[list[TransportInput]] = None
     cloud_compute: Optional[list[CloudComputeInput]] = None
     waste: Optional[list[WasteInput]] = None
+    custom_emissions: Optional[list[CustomEmissionInput]] = None
 
 
 class CalculationResponse(BaseModel):

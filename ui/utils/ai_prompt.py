@@ -5,10 +5,9 @@ Uses OpenRouter as the LLM backend (via OPENAI_BASE_URL env variable).
 Falls back gracefully when no API key is configured.
 
 OpenRouter integration:
-  - Set OPENROUTER_API_KEY in .env
-  - Set OPENAI_BASE_URL=https://openrouter.ai/api/v1
-  - Set MODEL_NAME=openai/gpt-4o  (or any OpenRouter model)
-  The carbon_agent uses src/utils/llm_factory.py for all LLM instantiation.
+  - Set OPENROUTER_API_KEY (or OPENAI_API_KEY + OPENAI_BASE_URL) in .env
+  - Set MODEL_NAME=openai/gpt-4o-mini (or any OpenRouter model)
+  The carbon agent is instantiated in src/utils/carbon_agent.py.
 """
 import json
 import os

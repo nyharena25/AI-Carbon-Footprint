@@ -63,6 +63,7 @@ def build_payload_from_sources(
         "transport": [],
         "cloud_compute": [],
         "waste": [],
+        "custom_emissions": [],
     }
     unmapped: List[str] = []
 
@@ -90,12 +91,13 @@ def build_payload_from_sources(
             continue
 
         if "distance_km" in md and "passengers" in md:
-            trips = float(md.get("trips_per_year", 1))
+            trips = max(int(md.get("trips_per_year", 1)), 1)
             payload["flights"].append(
                 {
-                    "distance_km": float(md.get("distance_km", 0)) * trips,
+                    "distance_km": float(md.get("distance_km", 0)),
                     "passengers": int(md.get("passengers", 1)),
                     "flight_class": md.get("class", "economy"),
+                    "trips_per_year": trips,
                     "include_radiative_forcing": bool(md.get("radiative_forcing_included", True)),
                 }
             )
@@ -128,6 +130,18 @@ def build_payload_from_sources(
                 {
                     "waste_kg": _annualized(md.get("waste_kg", 0), md),
                     "waste_type": md.get("waste_type", "mixed"),
+                }
+            )
+            continue
+
+        if "value_kgco2e" in src and float(src["value_kgco2e"]) > 0:
+            payload["custom_emissions"].append(
+                {
+                    "scope": int(src.get("scope", 3)),
+                    "category": label,
+                    "value_kgco2e": float(src["value_kgco2e"]),
+                    "unit": str(src.get("unit", "kgCO2e")),
+                    "metadata": md,
                 }
             )
             continue

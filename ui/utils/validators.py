@@ -30,13 +30,19 @@ def rel_score(text: str, columns: list = None) -> dict:
     txth  = [kw for kw in CARB_KWS  if kw in tl]
     irr   = [kw for kw in IRREL_KWS if kw in tl]
     sc = 0
-    if co2c: sc += 60
-    sc += min(len(engc)*10, 30); sc += min(len(txth)*3, 30)
-    sc += min(len(colh)*5,  20); sc -= min(len(irr)*8,  40)
+    if co2c:
+        sc += 60
+    sc += min(len(engc) * 10, 30)
+    sc += min(len(txth) * 3, 30)
+    sc += min(len(colh) * 5, 20)
+    sc -= min(len(irr) * 8, 40)
     sc = max(0, min(100, sc))
-    if sc >= 70:   lv, rs = "valid",   f"Carbon data confirmed ({len(co2c)} CO₂ columns)"
-    elif sc >= 45: lv, rs = "partial", f"Some relevant data ({len(txth)} terms matched)"
-    else:          lv, rs = "invalid", f"No carbon data — irrelevant terms: {irr[:3]}"
+    if sc >= 70:
+        lv, rs = "valid", f"Carbon data confirmed ({len(co2c)} CO₂ columns)"
+    elif sc >= 45:
+        lv, rs = "partial", f"Some relevant data ({len(txth)} terms matched)"
+    else:
+        lv, rs = "invalid", f"No carbon data — irrelevant terms: {irr[:3]}"
     return {"score": sc, "level": lv, "reason": rs, "co2_cols": co2c, "energy_cols": engc}
 
 

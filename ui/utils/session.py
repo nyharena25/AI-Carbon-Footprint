@@ -1,7 +1,6 @@
 """
 ui/utils/session.py — Session state defaults, constants, vocabulary per profile.
 """
-import os
 import streamlit as st
 
 # ── Countries ─────────────────────────────────────────────────────────────────
